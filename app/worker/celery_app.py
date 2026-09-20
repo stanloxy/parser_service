@@ -8,7 +8,7 @@ settings = get_settings()
 celery_app = Celery(
     "parser_worker",
     broker=settings.redis_url,
-    include=[],
+    include=["app.worker.tasks"],
 )
 
 celery_app.conf.update(
@@ -19,8 +19,4 @@ celery_app.conf.update(
     enable_utc=True,
 )
 
-
-@celery_app.task
-def debug_ping() -> str:
-    print(">>> Worker received debug_ping task! <<<")
-    return "pong"
+celery_app.loader.import_default_modules()

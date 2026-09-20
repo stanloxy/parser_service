@@ -177,7 +177,8 @@
 
 ## ⚙️ Phase 3: Фоновая обработка задач (Worker & Job Processing)
 
-### Task 3.1: Реализация Celery Task `process_job_item`
+### [x] Task 3.1: Реализация Celery Task `process_job_item`
+* **Статус:** Выполнено ✅
 * **Приоритет:** Высокий
 * **Контекст:** Воркер должен принимать только `job_item_id: str`.
 * **Что сделать:**
