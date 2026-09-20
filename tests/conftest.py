@@ -1,9 +1,12 @@
 from collections.abc import AsyncIterator
+import os
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 
 from app.api.dependencies.services import get_job_service
 from app.main import app

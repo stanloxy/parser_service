@@ -7,10 +7,13 @@ services:
       - .env
     environment:
       - DATABASE_URL=postgresql+asyncpg://parser:parser@postgres:5432/parser_service
+      - REDIS_URL=redis://redis:6379/0
     volumes:
       - ./alembic:/app/alembic
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
   
   postgres:
@@ -25,6 +28,16 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U parser -d parser_service"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
