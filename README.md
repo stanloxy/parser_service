@@ -18,27 +18,50 @@
 
 ---
 
-## 🚀 Быстрый старт
+## 🚀 Быстрый старт (Docker Compose)
 
-Проект использует пакетный менеджер **`uv`**:
+Основной способ развертывания всех компонентов сервиса (API, PostgreSQL, далее Redis и Celery воркер) — **Docker Compose**.
 
+### 1. Подготовка окружения
+Создайте файл `.env` на основе шаблона и укажите ваш `INSTAGRAM_SESSION_ID`:
 ```bash
-# Установка зависимостей
-uv sync
-
-# Настройка окружения
-cp .env.example .env  # Укажите свои DATABASE_URL и INSTAGRAM_SESSION_ID
-
-# Запуск базы данных в Docker
-docker compose up -d postgres
-
-# Применение миграций Alembic
-uv run alembic upgrade head
-
-# Запуск API сервера
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+cp .env.example .env
 ```
 
-Проверка работоспособности:
-* Swagger UI: `http://localhost:8000/docs`
-* Healthcheck: `GET http://localhost:8000/health`
+### 2. Сборка и запуск контейнеров
+Запустите сервисы (PostgreSQL и FastAPI API) в фоновом режиме:
+```bash
+docker compose up -d --build
+```
+
+### 3. Применение миграций базы данных
+Примените миграции Alembic внутри работающего контейнера API:
+```bash
+docker compose exec api uv run alembic upgrade head
+```
+
+### 4. Проверка работоспособности
+* **Swagger UI / OpenAPI docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
+* **Healthcheck:** `curl http://localhost:8000/health`
+* **Просмотр логов API:** `docker compose logs -f api`
+* **Остановка контейнеров:** `docker compose down`
+
+---
+
+## 💻 Локальная разработка без Docker (опционально)
+
+Если требуется запускать сервер или тесты локально на хост-машине через пакетный менеджер **`uv`**:
+
+```bash
+# 1. Запуск только базы данных в Docker (порт 5432 проброшен на хост)
+docker compose up -d postgres
+
+# 2. Установка зависимостей
+uv sync
+
+# 3. Применение миграций локально
+uv run alembic upgrade head
+
+# 4. Запуск dev-сервера с hot-reload
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
