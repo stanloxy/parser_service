@@ -42,5 +42,19 @@ services:
       timeout: 5s
       retries: 5
 
+  worker:
+    build: .
+    command: uv run --no-sync celery -A app.worker.celery_app.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://parser:parser@postgres:5432/parser_service
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   postgres_data:

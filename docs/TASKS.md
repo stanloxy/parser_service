@@ -17,7 +17,7 @@
 * [x] **API Endpoints:** `POST /v1/jobs` (HTTP 202 Accepted + JobCreated), `GET /v1/jobs/{job_id}` (объявлен роут).
 * [x] **Обработка 404 для GET Job:** Регистрация `JobNotFoundError` в exception handlers.
 * [x] **Автоматические тесты:** Настройка pytest и тесты для эндпоинтов `/v1/jobs`.
-* [ ] **Очереди задач:** Redis + Celery инфраструктура.
+* [x] **Очереди задач:** Redis + Celery инфраструктура.
 * [ ] **Фоновый воркер:** Асинхронное выполнение `process_job_item(job_item_id)` и расчет статусов.
 * [ ] **Выдача результатов:** Включение `ParseResult` в схему ответа `JobRead`.
 
@@ -163,7 +163,8 @@
 
 ---
 
-### Task 2.2: Инициализация Celery App
+### [x] Task 2.2: Инициализация Celery App
+* **Статус:** Выполнено ✅
 * **Приоритет:** Высокий
 * **Что сделать:**
   1. Создать модуль `app/worker/celery_app.py`.
