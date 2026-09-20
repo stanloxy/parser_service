@@ -15,7 +15,7 @@
 * [x] **Паттерны доступа к данным:** Repository Pattern + Unit of Work (`SQLAlchemyUnitOfWork`).
 * [x] **Сервисный слой:** `JobService.create_job()`, `JobService.get_job()`, `ParseService`.
 * [x] **API Endpoints:** `POST /v1/jobs` (HTTP 202 Accepted + JobCreated), `GET /v1/jobs/{job_id}` (объявлен роут).
-* [ ] **Обработка 404 для GET Job:** Регистрация `JobNotFoundError` в exception handlers.
+* [x] **Обработка 404 для GET Job:** Регистрация `JobNotFoundError` в exception handlers.
 * [ ] **Автоматические тесты:** Настройка pytest и тесты для эндпоинтов `/v1/jobs`.
 * [ ] **Очереди задач:** Redis + Celery инфраструктура.
 * [ ] **Фоновый воркер:** Асинхронное выполнение `process_job_item(job_item_id)` и расчет статусов.
@@ -93,7 +93,8 @@
 
 ## 🎯 Phase 1: Завершение GET Job & Базовая стабилизация
 
-### Task 1.1: Обработка `JobNotFoundError` (HTTP 404)
+### [x] Task 1.1: Обработка `JobNotFoundError` (HTTP 404)
+* **Статус:** Выполнено ✅
 * **Приоритет:** Блокирующий (Critical)
 * **Контекст:** В `app/api/jobs.py` сервис выбрасывает `JobNotFoundError(job_id)`, но в `app/api/exception_handlers.py` и `app/main.py` хэндлер не зарегистрирован. Сейчас запрос несуществующего UUID падает с ошибкой 500.
 * **Что сделать:**
@@ -112,7 +113,8 @@
 
 ---
 
-### Task 1.2: Очистка мертвого кода и гигиена репозитория
+### [x] Task 1.2: Очистка мертвого кода и гигиена репозитория
+* **Статус:** Выполнено ✅ (в рамках Task 0.1)
 * **Приоритет:** Высокий
 * **Контекст:** В проекте остались неиспользуемые артефакты ранних черновиков:
   * `app/db/transaction.py` и `app/db/sqlalchemy_transaction.py` (полностью заменены на `app/db/uow.py`).

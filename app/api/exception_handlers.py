@@ -1,10 +1,11 @@
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from app.core.exceptions import ParsingError
 from app.core.exceptions import (
+    JobNotFoundError,
     MetricUnavailableError,
     ParserNotImplementedError,
+    ParsingError,
     PlatformMismatchError,
     UnsupportedPlatformError,
 )
@@ -70,6 +71,19 @@ async def parsing_error_handler(
         status_code=502,
         content={
             "error": "parsing_error",
+            "message": str(exc),
+        },
+    )
+
+
+async def job_not_found_handler(
+    request: Request,
+    exc: JobNotFoundError,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={
+            "error": "job_not_found",
             "message": str(exc),
         },
     )
