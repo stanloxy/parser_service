@@ -1,0 +1,20 @@
+[project]
+name = "parser-service"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.20.0",
+    "asyncpg>=0.31.0",
+    "browser-cookie3>=0.20.1",
+    "fastapi>=0.141.1",
+    "greenlet>=3.5.6",
+    "instagrapi==3.0.2",
+    "instaloader>=4.15.3",
+    "pydantic>=2.12.5,<2.13",
+    "pydantic-settings>=2.15.0",
+    "sqlalchemy>=2.0.54",
+    "uvicorn>=0.53.0",
+    "yt-dlp>=2026.8.19",
+]
