@@ -3,7 +3,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from uuid import UUID
 
-from app.core.enums import JobItemStatus
+from app.core.enums import JobItemStatus, JobStatus
 from app.db.models.parse_result import ParseResultModel
 from app.db.session import SessionFactory
 from app.db.uow import AbstractUnitOfWork, SQLAlchemyUnitOfWork
@@ -24,6 +24,21 @@ class JobItemProcessor:
         )
         self.parse_service = parse_service or ParseService()
 
+    def _determine_job_status(self, statuses: list[JobItemStatus]) -> JobStatus:
+        if any(
+            status in {JobItemStatus.QUEUED, JobItemStatus.RUNNING}
+            for status in statuses
+        ):
+            return JobStatus.RUNNING
+
+        if all(status is JobItemStatus.COMPLETED for status in statuses):
+            return JobStatus.COMPLETED
+
+        if all(status is JobItemStatus.FAILED for status in statuses):
+            return JobStatus.FAILED
+
+        return JobStatus.PARTIAL
+
     async def process(self, item_id: UUID) -> None:
         async with self.uow_factory() as uow:
             item = await uow.job_items.get_by_id(item_id)
@@ -35,6 +50,12 @@ class JobItemProcessor:
             item.status = JobItemStatus.RUNNING
             item.attempts += 1
             item.started_at = datetime.now(timezone.utc)
+
+            job = await uow.jobs.get_by_id(item.job_id)
+            if job.started_at is None:
+                job.started_at = datetime.now(timezone.utc)
+            if job.status is JobStatus.QUEUED:
+                job.status = JobStatus.RUNNING
 
         try:
             result = self.parse_service.parse(item.url, item.platform)
@@ -67,3 +88,16 @@ class JobItemProcessor:
                 item.status = JobItemStatus.FAILED
                 item.error_type = type(error).__name__
                 item.error_message = str(error)
+
+            job = await uow.jobs.get_by_id(item.job_id)
+            all_items = await uow.job_items.get_by_job_id(item.job_id)
+            job.status = self._determine_job_status(
+                [job_item.status for job_item in all_items]
+            )
+
+            if job.status in {
+                JobStatus.COMPLETED,
+                JobStatus.FAILED,
+                JobStatus.PARTIAL,
+            }:
+                job.finished_at = datetime.now(timezone.utc)
