@@ -19,13 +19,17 @@ class JobService:
     def __init__(
         self,
         uow_factory: Callable[[], AbstractUnitOfWork],
-    ):
+        enqueue_job_item: Callable[[str], None] | None = None,
+    ) -> None:
         self.uow_factory = uow_factory
+        self.enqueue_job_item = enqueue_job_item
 
     async def create_job(
         self,
         data: JobCreate,
     ) -> JobCreated:
+        created_item_ids: list[UUID] = []
+
         async with self.uow_factory() as uow:
             job = Job(
                 status=JobStatus.QUEUED,
@@ -43,12 +47,21 @@ class JobService:
                 )
 
                 await uow.job_items.add(item)
+                created_item_ids.append(item.id)
 
-            return JobCreated(
-                id=job.id,
-                status=job.status,
-                total_items=job.total_items,
-            )
+            job_id = job.id
+            job_status = job.status
+            job_total = job.total_items
+
+        if self.enqueue_job_item is not None:
+            for item_id in created_item_ids:
+                self.enqueue_job_item(str(item_id))
+
+        return JobCreated(
+            id=job_id,
+            status=job_status,
+            total_items=job_total,
+        )
 
     async def get_job(
     self,
