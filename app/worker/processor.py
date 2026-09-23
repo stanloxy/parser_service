@@ -5,7 +5,7 @@ from uuid import UUID
 
 from app.core.enums import JobItemStatus, JobStatus
 from app.db.models.parse_result import ParseResultModel
-from app.db.session import SessionFactory
+from app.db.session import WorkerSessionFactory
 from app.db.uow import AbstractUnitOfWork, SQLAlchemyUnitOfWork
 from app.services.parse import ParseService
 
@@ -20,7 +20,7 @@ class JobItemProcessor:
         parse_service: ParseService | None = None,
     ) -> None:
         self.uow_factory = uow_factory or (
-            lambda: SQLAlchemyUnitOfWork(SessionFactory)
+            lambda: SQLAlchemyUnitOfWork(WorkerSessionFactory)
         )
         self.parse_service = parse_service or ParseService()
 

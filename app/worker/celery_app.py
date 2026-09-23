@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.signals import worker_process_init
 
 from app.core.config import get_settings
 
@@ -20,3 +21,11 @@ celery_app.conf.update(
 )
 
 celery_app.loader.import_default_modules()
+
+
+@worker_process_init.connect
+def on_worker_init(**kwargs) -> None:
+    from app.db.session import engine, worker_engine
+
+    engine.sync_engine.dispose()
+    worker_engine.sync_engine.dispose()
