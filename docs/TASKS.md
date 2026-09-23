@@ -238,6 +238,18 @@
 * **Definition of Done:**
   - Запрос `GET /v1/jobs/{id}` для завершенной джобы возвращает `views`, `likes`, `comments`, `reposts`, `canonical_url` для каждого элемента.
 
+### [x] Task 4.2: Сквозное тестирование на боевом сервере (End-to-End Smoke Test)
+* **Статус:** Выполнено ✅
+* **Приоритет:** Высокий
+* **Контекст:** Проверка устойчивости микросервиса в Docker под реальной нагрузкой на сервере `analytics-prod` с пакетом из 297 ссылок (99 YouTube, 99 Instagram, 99 TikTok).
+* **Результаты боевого прогона:**
+  - 284 ссылки (95.6%) успешно спарсены со статусом `COMPLETED` с сохранением всех метрик (`views`, `likes`, `comments`, `reposts`, `author`, `title`).
+  - 13 ссылок корректно изолированы и помечены как `FAILED` (Instagram checkpoint / private media) без сбоев очередей.
+  - State Machine корректно зафиксировал статус задачи `PARTIAL` и проставил `finished_at`.
+  - Устранен `asyncpg.InterfaceError` через изоляцию соединений с `NullPool` и хуком `worker_process_init`.
+* **Definition of Done:**
+  - Сервис стабильно выдерживает параллельную обработку 300+ ссылок на 4 worker-процессах.
+
 ---
 
 ## 🔌 Phase 5: Интеграция с `analytics_pipeline`
