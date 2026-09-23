@@ -13,6 +13,7 @@ from app.schemas.job import (
     JobItemRead,
     JobRead,
 )
+from app.schemas.parser import ParseMetrics, ParseResult
 
 
 class JobService:
@@ -88,7 +89,28 @@ class JobService:
                         attempts=item.attempts,
                         error_type=item.error_type,
                         error_message=item.error_message,
+                        result=self._map_parse_result(item)
                     )
                     for item in items
                 ],
             )
+    def _map_parse_result(self, item: JobItem) -> ParseResult | None:
+        if item.result is None:
+            return None
+
+        return ParseResult(
+            platform=item.platform,
+            input_url=item.url,
+            canonical_url=item.result.canonical_url,
+            platform_post_id=item.result.platform_post_id,
+            title=item.result.title,
+            author=item.result.author,
+            published_at=item.result.published_at,
+            observed_at=item.result.observed_at,
+            metrics=ParseMetrics(
+                views=item.result.views,
+                likes=item.result.likes,
+                comments=item.result.comments,
+                reposts=item.result.reposts,
+            ),
+        )

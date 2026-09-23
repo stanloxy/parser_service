@@ -1,10 +1,13 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+if TYPE_CHECKING:
+    from app.db.models.parse_result import ParseResultModel
 from app.core.enums import JobItemStatus, Platform
 from app.db.base import Base
 from app.db.mixins import UUIDMixin
@@ -74,4 +77,10 @@ class JobItem(UUIDMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+    result: Mapped["ParseResultModel | None"] = relationship(
+        "ParseResultModel",
+        uselist=False,
+        cascade="all, delete-orphan",
     )

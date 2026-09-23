@@ -3,6 +3,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.core.enums import JobStatus, Platform, JobItemStatus
+from app.schemas.parser import ParseResult
 
 
 
@@ -32,6 +33,8 @@ class JobItemRead(BaseModel):
     attempts: int
     error_type: str | None
     error_message: str | None
+
+    result: ParseResult | None = None
 
 
 class JobRead(BaseModel):
