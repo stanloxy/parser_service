@@ -51,7 +51,7 @@ class JobItemProcessor:
             item.attempts += 1
             item.started_at = datetime.now(timezone.utc)
 
-            job = await uow.jobs.get_by_id(item.job_id)
+            job = await uow.jobs.get_by_id_for_update(item.job_id)
             if job.started_at is None:
                 job.started_at = datetime.now(timezone.utc)
             if job.status is JobStatus.QUEUED:
@@ -89,7 +89,7 @@ class JobItemProcessor:
                 item.error_type = type(error).__name__
                 item.error_message = str(error)
 
-            job = await uow.jobs.get_by_id(item.job_id)
+            job = await uow.jobs.get_by_id_for_update(item.job_id)
             all_items = await uow.job_items.get_by_job_id(item.job_id)
             job.status = self._determine_job_status(
                 [job_item.status for job_item in all_items]

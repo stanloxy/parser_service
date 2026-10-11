@@ -94,6 +94,7 @@ class JobService:
                     for item in items
                 ],
             )
+
     def _map_parse_result(self, item: JobItem) -> ParseResult | None:
         if item.result is None:
             return None
