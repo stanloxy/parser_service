@@ -24,7 +24,7 @@ class MockUnitOfWork:
         job: Job | None = None,
         all_items: list[JobItem] | None = None,
     ) -> None:
-        self.jobs = SimpleNamespace(get_by_id=AsyncMock(return_value=job))
+        self.jobs = SimpleNamespace(get_by_id_for_update=AsyncMock(return_value=job))
         self.job_items = SimpleNamespace(
             get_by_id=AsyncMock(return_value=item),
             get_by_job_id=AsyncMock(return_value=all_items or []),
@@ -88,6 +88,7 @@ async def test_process_job_item_success() -> None:
 
     await processor.process(item.id)
 
+    parse_service.parse.assert_called_once_with(item.url, item.platform)
     assert item.status is JobItemStatus.COMPLETED
     assert item.attempts == 1
     assert item.started_at is not None
@@ -100,6 +101,13 @@ async def test_process_job_item_success() -> None:
     assert parse_result.likes is None
     assert parse_result.comments is None
     assert parse_result.reposts is None
+    expected = parse_service.parse.return_value
+    assert parse_result.canonical_url == expected.canonical_url
+    assert parse_result.platform_post_id == expected.platform_post_id
+    assert parse_result.title == expected.title
+    assert parse_result.author == expected.author
+    assert parse_result.published_at == expected.published_at
+    assert parse_result.observed_at == expected.observed_at
     assert job.status is JobStatus.COMPLETED
     assert job.started_at is not None
     assert job.finished_at is not None
@@ -144,6 +152,8 @@ async def test_process_job_item_not_found() -> None:
     uow.job_items.get_by_id.assert_awaited_once_with(item_id)
     uow_factory.assert_called_once_with()
     parse_service.parse.assert_not_called()
+    uow.jobs.get_by_id_for_update.assert_not_awaited()
+    uow.parse_results.add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -255,3 +265,140 @@ def test_process_job_item_payload_validation() -> None:
 
     with pytest.raises(ValidationError):
         ProcessJobItemPayload(job_item_id="not-a-uuid")
+
+
+@pytest.mark.asyncio
+async def test_processor_locks_job_before_changing_item() -> None:
+    item = make_job_item()
+    job = make_job(item.job_id)
+    start = MockUnitOfWork(item, job, [item])
+    finish = MockUnitOfWork(item, job, [item])
+
+    async def lock_at_start(job_id: UUID) -> Job:
+        assert job_id == item.job_id
+        assert item.status is JobItemStatus.QUEUED
+        assert item.attempts == 0
+        assert item.started_at is None
+        return job
+
+    async def lock_at_finish(job_id: UUID) -> Job:
+        assert job_id == item.job_id
+        assert item.status is JobItemStatus.RUNNING
+        assert item.finished_at is None
+        finish.parse_results.add.assert_not_awaited()
+        return job
+
+    start.jobs.get_by_id_for_update.side_effect = lock_at_start
+    finish.jobs.get_by_id_for_update.side_effect = lock_at_finish
+    parse_service = MagicMock(spec=ParseService)
+    parse_service.parse.return_value = make_parse_result()
+    processor = JobItemProcessor(
+        MagicMock(side_effect=[start, finish]), parse_service
+    )
+    await processor.process(item.id)
+    start.jobs.get_by_id_for_update.assert_awaited_once_with(item.job_id)
+    finish.jobs.get_by_id_for_update.assert_awaited_once_with(item.job_id)
+
+
+@pytest.mark.parametrize("statuses", [
+    [left, right] for left in JobItemStatus for right in JobItemStatus
+])
+def test_determine_job_status_for_every_pair(statuses: list[JobItemStatus]) -> None:
+    if JobItemStatus.QUEUED in statuses or JobItemStatus.RUNNING in statuses:
+        expected = JobStatus.RUNNING
+    elif set(statuses) == {JobItemStatus.COMPLETED}:
+        expected = JobStatus.COMPLETED
+    elif set(statuses) == {JobItemStatus.FAILED}:
+        expected = JobStatus.FAILED
+    else:
+        expected = JobStatus.PARTIAL
+    processor = JobItemProcessor(parse_service=MagicMock())
+    assert processor._determine_job_status(statuses) is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["start-commit", "save-result"])
+async def test_database_error_is_not_treated_as_parsing_error(stage: str) -> None:
+    item = make_job_item()
+    job = make_job(item.job_id)
+    database_error = RuntimeError("Database unavailable")
+
+    class FailingCommitUnitOfWork(MockUnitOfWork):
+        async def __aexit__(self, *args: object) -> None:
+            raise database_error
+
+    start = (
+        FailingCommitUnitOfWork(item, job, [item])
+        if stage == "start-commit" else MockUnitOfWork(item, job, [item])
+    )
+    finish = MockUnitOfWork(item, job, [item])
+    finish.parse_results.add.side_effect = database_error
+    factory = MagicMock(side_effect=[start, finish])
+    service = MagicMock(spec=ParseService)
+    service.parse.return_value = make_parse_result()
+
+    with pytest.raises(RuntimeError, match="Database unavailable") as caught:
+        await JobItemProcessor(factory, service).process(item.id)
+
+    assert caught.value is database_error
+    assert item.error_type is None
+    assert factory.call_count == (1 if stage == "start-commit" else 2)
+    assert service.parse.call_count == (0 if stage == "start-commit" else 1)
+
+
+@pytest.mark.asyncio
+async def test_item_deleted_during_parsing_does_not_crash_completion() -> None:
+    item = make_job_item()
+    job = make_job(item.job_id)
+    start = MockUnitOfWork(item, job, [item])
+    finish = MockUnitOfWork(None)
+    service = MagicMock(spec=ParseService)
+    service.parse.return_value = make_parse_result()
+
+    await JobItemProcessor(
+        MagicMock(side_effect=[start, finish]), service
+    ).process(item.id)
+
+    service.parse.assert_called_once()
+    finish.jobs.get_by_id_for_update.assert_not_awaited()
+    finish.parse_results.add.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["start", "finish"])
+async def test_missing_parent_job_does_not_update_item(stage: str) -> None:
+    item = make_job_item()
+    start = MockUnitOfWork(
+        item, None if stage == "start" else make_job(item.job_id), [item]
+    )
+    finish = MockUnitOfWork(item, None, [item])
+    factory = MagicMock(side_effect=[start, finish])
+    service = MagicMock(spec=ParseService)
+    service.parse.return_value = make_parse_result()
+
+    await JobItemProcessor(factory, service).process(item.id)
+
+    assert item.status is (
+        JobItemStatus.QUEUED if stage == "start" else JobItemStatus.RUNNING
+    )
+    assert item.finished_at is None
+    finish.parse_results.add.assert_not_awaited()
+    assert service.parse.call_count == (0 if stage == "start" else 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("both_present", [False, True])
+async def test_finish_rejects_ambiguous_outcome_before_opening_transaction(
+    both_present: bool,
+) -> None:
+    factory = MagicMock()
+    processor = JobItemProcessor(factory, MagicMock(spec=ParseService))
+
+    with pytest.raises(ValueError, match="exactly one"):
+        await processor._finish_item(
+            uuid4(),
+            result=make_parse_result() if both_present else None,
+            error=RuntimeError("error") if both_present else None,
+        )
+
+    factory.assert_not_called()

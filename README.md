@@ -65,3 +65,23 @@ uv run alembic upgrade head
 # 4. Запуск dev-сервера с hot-reload
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+
+## Тестирование конкурентных воркеров
+
+Обычный запуск: `uv run pytest -q`. Парсеры мокируются, обращения к соцсетям нет.
+
+Для реальных тестов блокировок PostgreSQL укажите `TEST_DATABASE_URL`: имя
+отдельной тестовой БД должно заканчиваться на `_test`. Подготовьте эту БД
+существующими миграциями, затем запустите тесты:
+
+```bash
+export TEST_DATABASE_URL='postgresql+asyncpg://test_user:test_password@127.0.0.1:5432/parser_service_test'
+DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head
+DATABASE_URL="$TEST_DATABASE_URL" uv run pytest -q
+```
+
+Остальные настройки (`INSTAGRAM_SESSION_ID`, `REDIS_URL`) должны быть заданы
+через окружение или `.env`; в тестах можно использовать заглушки. Redis для
+этих тестов не требуется. Без `TEST_DATABASE_URL` PostgreSQL-тесты пропускаются.
+Фикстуры удаляют созданные ими Job вместе с дочерними элементами и результатами.

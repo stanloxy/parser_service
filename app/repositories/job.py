@@ -10,7 +10,7 @@ class JobRepository(SQLAlchemyRepository[Job]):
     async def get_by_id_for_update(
             self,
             job_id: UUID,
-            ):
+            ) -> Job | None:
         stmt = (
             select(Job)
             .where(Job.id == job_id)
