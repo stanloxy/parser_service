@@ -1,0 +1,24 @@
+name: parser-verification
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: parser_test
+      POSTGRES_USER: parser
+      POSTGRES_PASSWORD: fixture-only
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "parser", "-d", "parser_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,7 +14,9 @@ from app.db.models.parse_result import ParseResultModel
 from app.schemas.parser import ParseMetrics, ParseResult
 from app.schemas.worker import ProcessJobItemPayload
 from app.services.parse import ParseService
+from app.worker import processor as processor_module
 from app.worker.processor import JobItemProcessor
+from tests.plan.data import ERRORS, J1, M, OBSERVED, U1, U2, Y, expected
 
 
 class MockUnitOfWork:
@@ -30,12 +32,14 @@ class MockUnitOfWork:
             get_by_job_id=AsyncMock(return_value=all_items or []),
         )
         self.parse_results = SimpleNamespace(add=AsyncMock())
+        self.commit = AsyncMock()
 
     async def __aenter__(self) -> "MockUnitOfWork":
         return self
 
-    async def __aexit__(self, *args: object) -> None:
-        return None
+    async def __aexit__(self, exc_type, exc_value, traceback) -> None:
+        if exc_type is None:
+            await self.commit()
 
 
 def make_job_item(
@@ -75,14 +79,30 @@ def make_parse_result() -> ParseResult:
 
 
 @pytest.mark.asyncio
-async def test_process_job_item_success() -> None:
-    item = make_job_item()
+async def test_b13_process_job_item_success(monkeypatch) -> None:
+    finished_at = OBSERVED + timedelta(seconds=1)
+    clock = Mock()
+    clock.now.side_effect = [OBSERVED, finished_at]
+    monkeypatch.setattr(processor_module, "datetime", clock)
+    item = make_job_item(J1)
+    item.id = U1
+    item.url = Y
     job = make_job(item.job_id)
     start_uow = MockUnitOfWork(item, job, [item])
     finish_uow = MockUnitOfWork(item, job, [item])
     uow_factory = MagicMock(side_effect=[start_uow, finish_uow])
     parse_service = MagicMock(spec=ParseService)
-    parse_service.parse.return_value = make_parse_result()
+    result = ParseResult.model_validate(expected(Y))
+
+    def parse_after_start(url, platform):
+        start_uow.commit.assert_awaited_once()
+        assert item.status == JobItemStatus.RUNNING and job.status == JobStatus.RUNNING
+        assert item.started_at == job.started_at == OBSERVED
+        assert item.attempts == 1
+        assert item.finished_at is job.finished_at is None
+        return result
+
+    parse_service.parse.side_effect = parse_after_start
 
     processor = JobItemProcessor(uow_factory, parse_service)
 
@@ -91,37 +111,34 @@ async def test_process_job_item_success() -> None:
     parse_service.parse.assert_called_once_with(item.url, item.platform)
     assert item.status is JobItemStatus.COMPLETED
     assert item.attempts == 1
-    assert item.started_at is not None
-    assert item.finished_at is not None
+    assert item.started_at == job.started_at == OBSERVED
+    assert item.finished_at == job.finished_at == finished_at
+    start_uow.jobs.get_by_id_for_update.assert_awaited_once_with(J1)
+    finish_uow.jobs.get_by_id_for_update.assert_awaited_once_with(J1)
+    finish_uow.commit.assert_awaited_once()
     finish_uow.parse_results.add.assert_awaited_once()
-    parse_result = finish_uow.parse_results.add.await_args.args[0]
-    assert isinstance(parse_result, ParseResultModel)
-    assert parse_result.job_item_id == item.id
-    assert parse_result.views == 100
-    assert parse_result.likes is None
-    assert parse_result.comments is None
-    assert parse_result.reposts is None
-    expected = parse_service.parse.return_value
-    assert parse_result.canonical_url == expected.canonical_url
-    assert parse_result.platform_post_id == expected.platform_post_id
-    assert parse_result.title == expected.title
-    assert parse_result.author == expected.author
-    assert parse_result.published_at == expected.published_at
-    assert parse_result.observed_at == expected.observed_at
+    saved = finish_uow.parse_results.add.await_args.args[0]
+    assert isinstance(saved, ParseResultModel)
+    assert saved.job_item_id == U1
+    for field in ("canonical_url", "platform_post_id", "title", "author",
+                  "published_at", "observed_at"):
+        assert getattr(saved, field) == getattr(result, field)
+    for field, value in result.metrics.model_dump().items():
+        assert getattr(saved, field) == value
     assert job.status is JobStatus.COMPLETED
-    assert job.started_at is not None
-    assert job.finished_at is not None
 
 
 @pytest.mark.asyncio
-async def test_process_job_item_parsing_error() -> None:
-    item = make_job_item()
+async def test_b13_process_job_item_parsing_error() -> None:
+    item = make_job_item(J1)
+    item.id = U1
+    item.url = M
     job = make_job(item.job_id)
     start_uow = MockUnitOfWork(item, job, [item])
     finish_uow = MockUnitOfWork(item, job, [item])
     uow_factory = MagicMock(side_effect=[start_uow, finish_uow])
     parse_service = MagicMock(spec=ParseService)
-    parse_service.parse.side_effect = MetricUnavailableError("Views unavailable")
+    parse_service.parse.side_effect = MetricUnavailableError(ERRORS[M][1])
 
     processor = JobItemProcessor(uow_factory, parse_service)
 
@@ -130,7 +147,7 @@ async def test_process_job_item_parsing_error() -> None:
     assert item.status is JobItemStatus.FAILED
     assert item.attempts == 1
     assert item.error_type == "MetricUnavailableError"
-    assert item.error_message == "Views unavailable"
+    assert item.error_message == ERRORS[M][1]
     assert item.finished_at is not None
     finish_uow.parse_results.add.assert_not_awaited()
     assert job.status is JobStatus.FAILED
@@ -139,8 +156,8 @@ async def test_process_job_item_parsing_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_process_job_item_not_found() -> None:
-    item_id = UUID("00000000-0000-0000-0000-000000000001")
+async def test_b13_process_job_item_not_found(caplog) -> None:
+    item_id = U2
     uow = MockUnitOfWork(None)
     uow_factory = MagicMock(return_value=uow)
     parse_service = MagicMock(spec=ParseService)
@@ -149,6 +166,7 @@ async def test_process_job_item_not_found() -> None:
 
     await processor.process(item_id)
 
+    assert f"Job item {item_id} was not found" in caplog.messages
     uow.job_items.get_by_id.assert_awaited_once_with(item_id)
     uow_factory.assert_called_once_with()
     parse_service.parse.assert_not_called()
@@ -347,7 +365,7 @@ async def test_database_error_is_not_treated_as_parsing_error(stage: str) -> Non
 
 
 @pytest.mark.asyncio
-async def test_item_deleted_during_parsing_does_not_crash_completion() -> None:
+async def test_item_deleted_during_parsing_does_not_crash_completion(caplog) -> None:
     item = make_job_item()
     job = make_job(item.job_id)
     start = MockUnitOfWork(item, job, [item])
@@ -360,13 +378,15 @@ async def test_item_deleted_during_parsing_does_not_crash_completion() -> None:
     ).process(item.id)
 
     service.parse.assert_called_once()
+    start.commit.assert_awaited_once()
+    assert f"Job item {item.id} was not found at completion" in caplog.messages
     finish.jobs.get_by_id_for_update.assert_not_awaited()
     finish.parse_results.add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["start", "finish"])
-async def test_missing_parent_job_does_not_update_item(stage: str) -> None:
+async def test_missing_parent_job_does_not_update_item(stage: str, caplog) -> None:
     item = make_job_item()
     start = MockUnitOfWork(
         item, None if stage == "start" else make_job(item.job_id), [item]
@@ -382,6 +402,8 @@ async def test_missing_parent_job_does_not_update_item(stage: str) -> None:
         JobItemStatus.QUEUED if stage == "start" else JobItemStatus.RUNNING
     )
     assert item.finished_at is None
+    suffix = " at completion" if stage == "finish" else ""
+    assert f"Job {item.job_id} was not found{suffix}" in caplog.messages
     finish.parse_results.add.assert_not_awaited()
     assert service.parse.call_count == (0 if stage == "start" else 1)
 
@@ -394,7 +416,7 @@ async def test_finish_rejects_ambiguous_outcome_before_opening_transaction(
     factory = MagicMock()
     processor = JobItemProcessor(factory, MagicMock(spec=ParseService))
 
-    with pytest.raises(ValueError, match="exactly one"):
+    with pytest.raises(ValueError, match="^Provide exactly one of result or error$"):
         await processor._finish_item(
             uuid4(),
             result=make_parse_result() if both_present else None,

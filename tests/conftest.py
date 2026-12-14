@@ -6,6 +6,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+os.environ.setdefault("INSTAGRAM_SESSION_ID", "test-session")
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://parser@127.0.0.1/parser_test")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 
 from app.api.dependencies.services import get_job_service
